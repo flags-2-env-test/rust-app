@@ -1,0 +1,33 @@
+name: Java actual host retirement context
+on:
+  push:
+    branches: [ci/atto-java-context-tail-20261213]
+permissions:
+  contents: read
+jobs:
+  production:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact JDK25 production regression
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 2fbdd1c06e213abd61c8c4eb5e0cc7f881b4e2df
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 2fbdd1c06e213abd61c8c4eb5e0cc7f881b4e2df
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export JAVA_HOME="${JAVA_HOME_25_X64:?JDK25 required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -ntp -Dores.runtime.carriers=native -Dtest=AsyncNativeIoTest,AsyncNativePhysicalReceiptTest,ActorPhysicalChannelLeaseTest,ActorPhysicalRetirementDifferentialTest,ActorPhysicalRetirementRegistryTest,ActorCleanRetirementClaimTest -DfailIfNoTests=true test
+          for pair in AsyncNativePhysicalReceiptTest:2 ActorPhysicalChannelLeaseTest:3 ActorPhysicalRetirementDifferentialTest:1 ActorPhysicalRetirementRegistryTest:3 ActorCleanRetirementClaimTest:5; do
+            name="${pair%:*}"; count="${pair#*:}"
+            report="target/surefire-reports/TEST-dev.oreslang.runtime.$name.xml"
+            test -s "$report"
+            grep -F "tests=\"$count\"" "$report"
+            for marker in 'failures="0"' 'errors="0"' 'skipped="0"'; do grep -F "$marker" "$report"; done
+          done
+          report=target/surefire-reports/TEST-dev.oreslang.runtime.AsyncNativeIoTest.xml
+          grep -F 'retirementHooksCannotJoinTheirOwnWorkerOrCloseTheContext' "$report"
+          for marker in 'failures="0"' 'errors="0"' 'skipped="0"'; do grep -F "$marker" "$report"; done
