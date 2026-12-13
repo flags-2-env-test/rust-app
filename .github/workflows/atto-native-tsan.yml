@@ -1,0 +1,31 @@
+name: Native retirement ThreadSanitizer
+on:
+  push:
+    branches: [ci/atto-native-tsan-20261213]
+permissions:
+  contents: read
+jobs:
+  tsan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TSAN_OPTIONS: halt_on_error=1:exitcode=66
+    steps:
+      - name: Exact public source and threaded retirement tests
+        run: |
+          set -euo pipefail
+          for pair in llvm:800b221a97cc082821d120059feb2e52024efe20 forge:4249a66de90597583c2510b982b5364ff28a4c6c; do
+            backend="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$backend"
+            git -C "$backend" fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+            git -C "$backend" checkout --detach FETCH_HEAD
+            test "$(git -C "$backend" rev-parse HEAD)" = "$sha"
+            git -C "$backend" log -1 --format='SOURCE_HEAD_TREE %H %T'
+            inc=runtime; tests=verification
+            if [ "$backend" = llvm ]; then inc=src/main/cpp/oreslang/runtime; tests=tests; fi
+            for test in pool_retirement_registry_v1_test physical_receipt_tail_test; do
+              g++ -std=c++17 -O1 -g -pthread -fsanitize=thread -fno-omit-frame-pointer -I"$backend/$inc" "$backend/$tests/$test.cpp" -o "$RUNNER_TEMP/tsan"
+              timeout 120 "$RUNNER_TEMP/tsan"
+            done
+          done
