@@ -1,0 +1,41 @@
+name: Native receipt product corrected settlement
+on:
+  push:
+    branches: [ci/atto-receipt-product-corrected-20261213]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Exact integrated source and regression execution
+        run: |
+          set -euo pipefail
+          for pair in llvm:f5cf0b2ecf4e76389c2a71ccf0de00ef77d81097 forge:34b74fe1884149b1aa15cd36db644a3d6099c4c0; do
+            backend="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$backend"
+            git -C "$backend" fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+            git -C "$backend" checkout --detach FETCH_HEAD
+            test "$(git -C "$backend" rev-parse HEAD)" = "$sha"
+            git -C "$backend" log -1 --format='SOURCE_HEAD_TREE %H %T'
+            inc=runtime; tests=verification
+            if [ "$backend" = llvm ]; then inc=src/main/cpp/oreslang/runtime; tests=tests; fi
+            for cxx in g++ clang++; do
+              echo "PROFILE $backend $cxx"
+              for test in pool_receipt_product_test pool_multi_lease_test physical_receipt_tail_test; do
+                "$cxx" -std=c++17 -O2 -pthread -Wall -Wextra -Wpedantic -Werror -I"$backend/$inc" "$backend/$tests/$test.cpp" -o "$RUNNER_TEMP/test"
+                timeout 90 "$RUNNER_TEMP/test" | tee "$RUNNER_TEMP/$test.log"
+              done
+              grep -Fx 'NATIVE_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' "$RUNNER_TEMP/pool_receipt_product_test.log"
+              grep -Fx 'MULTI_LEASE_PASS cases=384 settlements=1536 abandoned=64' "$RUNNER_TEMP/pool_multi_lease_test.log"
+              grep -Fx 'NATIVE_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128 seal_races=128' "$RUNNER_TEMP/physical_receipt_tail_test.log"
+              "$cxx" -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -I"$backend/$inc" "$backend/$tests/pool_receipt_product_test.cpp" -o "$RUNNER_TEMP/test"
+              timeout 90 "$RUNNER_TEMP/test" | tee "$RUNNER_TEMP/san.log"
+              grep -Fx 'NATIVE_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' "$RUNNER_TEMP/san.log"
+            done
+          done
