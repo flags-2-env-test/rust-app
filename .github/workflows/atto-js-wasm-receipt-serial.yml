@@ -1,0 +1,32 @@
+name: Exact JS Wasm receipt serial product
+on:
+  push:
+    branches: [ci/atto-js-wasm-receipt-serial-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: |
+          set -euo pipefail
+          for pair in js:5b4f2a53a739c0674ddb34785c691a13356eeb74 wasm:b2ad10f2045f81340ba0deff263e8bd06ae1ea8d; do
+            backend="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$backend"
+            git -C "$backend" fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+            git -C "$backend" checkout --detach FETCH_HEAD
+            test "$(git -C "$backend" rev-parse HEAD)" = "$sha"
+            git -C "$backend" log -1 --format='SOURCE_HEAD_TREE %H %T'
+            for mode in normal jitless; do
+              opts=()
+              if [ "$mode" = jitless ]; then opts=(--jitless); fi
+              node "${opts[@]}" --test "$backend/tests/physical-receipt-serial-product.test.mjs" | tee "$RUNNER_TEMP/result"
+              grep -F 'PHYSICAL_SERIAL_PRODUCT_PASS histories=384 stale=384 peer=384' "$RUNNER_TEMP/result"
+            done
+          done
+          cmp js/tests/physical-receipt-serial-product.test.mjs wasm/tests/physical-receipt-serial-product.test.mjs
