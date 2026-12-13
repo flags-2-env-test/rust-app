@@ -1,0 +1,31 @@
+name: Exact owned physical tail
+on:
+  push:
+    branches: [ci/atto-owned-physical-tail-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Execute exact public candidates
+        run: |
+          set -euo pipefail
+          for pair in rs:0f0805bbd06a867d965b3367e914982edd454ca5 cranelift:2c3e921ef15b5cb8186436c7903f6edbfa06d87b; do
+            backend="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$backend"
+            git -C "$backend" fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+            git -C "$backend" checkout --detach FETCH_HEAD
+            test "$(git -C "$backend" rev-parse HEAD)" = "$sha"
+            git -C "$backend" log -1 --format='SOURCE_HEAD_TREE %H %T'
+            for opt in 0 3; do
+              echo "PROFILE $backend $opt"
+              rustc --edition=2024 --test -D warnings -C opt-level="$opt" -C overflow-checks=yes "$backend/tests/pool_owned_physical_tail_v1.rs" -o "$RUNNER_TEMP/tail"
+              timeout 120 "$RUNNER_TEMP/tail" --test-threads=1 --nocapture > "$RUNNER_TEMP/tail.log" 2>&1 || { cat "$RUNNER_TEMP/tail.log"; exit 1; }
+              cat "$RUNNER_TEMP/tail.log"
+              grep -Fx 'test actual_socket_tails_block_owned_pool_retirement ... OWNED_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128' "$RUNNER_TEMP/tail.log"
+              grep -Fx 'test seal_admission_races_and_quarantine ... OWNED_PHYSICAL_SEAL_PASS races=128' "$RUNNER_TEMP/tail.log"
+            done
+          done
