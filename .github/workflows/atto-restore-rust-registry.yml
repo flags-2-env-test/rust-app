@@ -1,0 +1,27 @@
+name: Restore Rust joined registry
+on:
+  push:
+    branches: [ci/atto-restore-rust-registry-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 1a6d80c01053f8c2de0b4bfebc448e563afcb044
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 1a6d80c01053f8c2de0b4bfebc448e563afcb044
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/pool_retirement_registry_v1.rs)" = 7920ca7d44efd161a316ac381abcc4fe1b61b077
+          for opt in 0 3; do
+            for test in physical_receipt_race_product_v1 pool_owned_physical_tail_v1; do
+              rustc --edition=2024 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" "tests/$test.rs" -o "$RUNNER_TEMP/test"
+              timeout 120 "$RUNNER_TEMP/test" --test-threads=1 --nocapture
+            done
+          done
+          cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test owned_physical_pool -- --test-threads=1 --nocapture
