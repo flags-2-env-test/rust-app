@@ -1,0 +1,37 @@
+name: Exact JS Wasm staged protocol and physical worker tests
+on:
+  push:
+    branches: [ci/atto-protocol-arbiter-and-worker-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact public backends
+        run: |
+          set -euo pipefail
+          for pair in js:6251e2284c2cd1d713e5bc66b4e53b43cc06b883 wasm:e094fab4a8488bfe00ced47e8f14ee591250ae08; do
+            backend="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$backend"
+            git -C "$backend" fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+            git -C "$backend" checkout --detach FETCH_HEAD
+            test "$(git -C "$backend" rev-parse HEAD)" = "$sha"
+            git -C "$backend" log -1 --format='SOURCE_HEAD_TREE %H %T'
+            (cd "$backend"
+              node tests/protocol-session-ledger-v1.test.mjs
+              node tests/protocol-session-ledger-agent.test.mjs
+              node --jitless tests/protocol-session-ledger-agent.test.mjs
+              node tests/protocol-await-arbiter.test.mjs
+              node --jitless tests/protocol-await-arbiter.test.mjs
+              timeout 180 node --test tests/physical-worker-tail-v1.test.mjs tests/pool-retirement-registry-v1.test.mjs tests/actor-pooled-io-association-v1.test.mjs tests/actor-pooled-io-v1.test.mjs tests/actor-pooled-io-close-v1.test.mjs tests/actor-pooled-io-release-v1.test.mjs
+            )
+          done
+          for path in src/protocol-session-ledger-v1.mjs tests/protocol-await-arbiter.test.mjs src/pool-retirement-registry-v1.mjs tests/physical-worker-tail-v1.test.mjs; do
+            cmp "js/$path" "wasm/$path"
+          done
