@@ -1,0 +1,46 @@
+name: Actual native and Java registry settlement
+on:
+  push:
+    branches: [ci/atto-native-settlement-tail-fix-20261213]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Actual native registry histories
+        run: |
+          set -euo pipefail
+          for pair in common-source:8536bdebe478cdc6909d39de009afb02aaa57295 source.llvm:fddaea502f89436d9d51484cf58c99069ac1db98 source.forge:021c3642f9207245d585d04b2a83219220ce5389; do
+            repo="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$repo"
+            git -C "$repo" fetch --depth=1 "https://github.com/atto-lang/atto-$repo.git" "$sha"
+            git -C "$repo" checkout --detach FETCH_HEAD
+            test "$(git -C "$repo" rev-parse HEAD)" = "$sha"
+            git -C "$repo" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          done
+          node common-source/formal/registry-settlement-history-v1.mjs --self-test
+          for backend in llvm forge; do
+            inc=runtime
+            if [ "$backend" = llvm ]; then inc=src/main/cpp/oreslang/runtime; fi
+            for cxx in g++ clang++; do
+              echo "PROFILE $backend $cxx"
+              "$cxx" -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -I"source.$backend/$inc" common-source/verification/native-registry-settlement-history-v1.cpp -o "$RUNNER_TEMP/observe"
+              timeout 90 "$RUNNER_TEMP/observe" > "$RUNNER_TEMP/trace.jsonl"
+              node common-source/formal/registry-settlement-history-v1.mjs "$RUNNER_TEMP/trace.jsonl"
+              tests=verification
+              if [ "$backend" = llvm ]; then tests=tests; fi
+              for test in pool_retirement_registry_v1_test actor_pooled_io_release_v1_test actor_pooled_composition_test; do
+                "$cxx" -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -I"source.$backend/$inc" "source.$backend/$tests/$test.cpp" -o "$RUNNER_TEMP/registry"
+                timeout 90 "$RUNNER_TEMP/registry" | tee "$RUNNER_TEMP/result"
+                if [ "$test" = pool_retirement_registry_v1_test ]; then
+                  grep -Fx 'NATIVE_SETTLEMENT_TAIL_PASS deterministic_exception_destruction=1' "$RUNNER_TEMP/result"
+                fi
+              done
+            done
+          done
