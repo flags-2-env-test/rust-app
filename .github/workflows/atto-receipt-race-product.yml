@@ -1,0 +1,33 @@
+name: Native physical receipt race product
+on:
+  push:
+    branches: [ci/atto-receipt-race-product-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Exact candidate race executions
+        run: |
+          set -euo pipefail
+          for pair in llvm:58ff9b55aac5dcf7c15c0c23a0cb3dd082425d9b forge:a2668e2d0265883998422ba27a0c4c86e6c72fbe; do
+            backend="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$backend"
+            git -C "$backend" fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+            git -C "$backend" checkout --detach FETCH_HEAD
+            test "$(git -C "$backend" rev-parse HEAD)" = "$sha"
+            git -C "$backend" log -1 --format='SOURCE_HEAD_TREE %H %T'
+            inc=runtime; tests=verification
+            if [ "$backend" = llvm ]; then inc=src/main/cpp/oreslang/runtime; tests=tests; fi
+            for cxx in g++ clang++; do
+              "$cxx" -std=c++17 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I"$backend/$inc" "$backend/$tests/physical_receipt_race_product_test.cpp" -o "$RUNNER_TEMP/race"
+              timeout 120 "$RUNNER_TEMP/race" | tee "$RUNNER_TEMP/result"
+              grep -Fx 'PHYSICAL_RACE_PRODUCT_PASS races=256 stale=256 peer=256' "$RUNNER_TEMP/result"
+            done
+          done
