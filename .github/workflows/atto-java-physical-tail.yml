@@ -1,0 +1,30 @@
+name: Java physical receipt tail
+on:
+  push:
+    branches: [ci/atto-java-physical-tail-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact Java head and real pipe joins
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 40d778429187612236eab07f3751236e664c0ad3
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 40d778429187612236eab07f3751236e664c0ad3
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/classes"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/{ActorRetirementLedgerV1,ActorPooledIoV1,PoolRetirementRegistryV1}.java tests/{PoolPhysicalTailV1Smoke,PoolRetirementRegistryV1Smoke,ActorPooledAssociationSmoke,ActorPooledCompositionSmoke,ActorPooledIoV1Smoke}.java
+          for test in PoolPhysicalTailV1Smoke PoolRetirementRegistryV1Smoke ActorPooledAssociationSmoke ActorPooledCompositionSmoke ActorPooledIoV1Smoke; do
+            timeout 90 java -cp "$RUNNER_TEMP/classes" "dev.oreslang.runtime.$test"
+          done
+          for test in PoolPhysicalTailV1Smoke PoolRetirementRegistryV1Smoke; do
+            timeout 90 java -Xint -cp "$RUNNER_TEMP/classes" "dev.oreslang.runtime.$test"
+          done
