@@ -1,0 +1,84 @@
+name: Four backend terminal arbitration
+on:
+  push:
+    branches: [ci/atto-four-backend-terminal-20261213]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Execute immutable public candidate
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 413896600559009df95dbe853fc5bede38ff5492
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 413896600559009df95dbe853fc5bede38ff5492
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/classes"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/{ActorRetirementLedgerV1,ActorPooledIoV1,PoolRetirementRegistryV1}.java tests/PhysicalReceiptRaceProductSmoke.java
+          for mode in normal interpreted; do
+            opts=()
+            if [ "$mode" = interpreted ]; then opts=(-Xint); fi
+            timeout 90 java "${opts[@]}" -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.PhysicalReceiptRaceProductSmoke
+          done
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute immutable public candidate
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.net.git a21d5dc024320486d4475c15ed9aa18a6e046ea2
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = a21d5dc024320486d4475c15ed9aa18a6e046ea2
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          p=verification/PhysicalReceiptRaceProduct/PhysicalReceiptRaceProduct.csproj
+          for config in Debug Release; do timeout 120 dotnet run --project "$p" -c "$config"; done
+          dotnet publish "$p" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/PhysicalReceiptRaceProduct" | grep -F 'ELF 64-bit'
+          timeout 90 "$RUNNER_TEMP/native/PhysicalReceiptRaceProduct"
+  rs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Execute immutable public candidate
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git db39e7166ddbf14520ace570cdcd88aba1312743
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = db39e7166ddbf14520ace570cdcd88aba1312743
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for opt in 0 3; do
+            rustc --edition=2024 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" tests/physical_receipt_race_product_v1.rs -o "$RUNNER_TEMP/race"
+            timeout 90 "$RUNNER_TEMP/race" --exact receipt_terminal_arbitration --nocapture
+          done
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Execute immutable public candidate
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git aa2319cd1c002915c20fc226a02217ade1e0d57d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = aa2319cd1c002915c20fc226a02217ade1e0d57d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for opt in 0 3; do
+            rustc --edition=2024 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" tests/physical_receipt_race_product_v1.rs -o "$RUNNER_TEMP/race"
+            timeout 90 "$RUNNER_TEMP/race" --exact receipt_terminal_arbitration --nocapture
+          done
