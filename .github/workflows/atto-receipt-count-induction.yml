@@ -1,0 +1,24 @@
+name: Exact arbitrary count receipt proof
+on:
+  push:
+    branches: [ci/atto-receipt-count-induction-20261213]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/atto-lang/atto-common-source.git f04c6729ea1e00687f2821c31f3c1ff6e12491b4
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = f04c6729ea1e00687f2821c31f3c1ff6e12491b4
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n' > "$RUNNER_TEMP/expected"
+          timeout 60 z3 -smt2 source/formal/physical-receipt-count-induction-v1.smt2 | tee "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
